@@ -51,7 +51,7 @@ data "unifi_network" "lan" {
 - `port` (Number) Collector UDP port. Defaults to `2055` on the controller.
 - `refresh_rate` (Number) Template refresh rate in packets or seconds, as interpreted by the controller.
 - `sampling_mode` (String) Flow sampling mode. One of `off`, `hash`, `random` or `deterministic`.
-- `sampling_rate` (Number) Sampling rate applied when `sampling_mode` is not `off`.
+- `sampling_rate` (Number) Sampling rate applied when `sampling_mode` is not `off`. Valid range is `2`-`16383`; the controller rejects `1`.
 - `server` (String) Collector hostname or IPv4 address that receives the flow records.
 - `site` (String) The name of the UniFi site where this resource should be applied. If not specified, the default site will be used.
 - `version` (Number) Export protocol version. One of `5`, `9` or `10` (IPFIX).

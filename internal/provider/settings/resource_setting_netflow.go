@@ -39,14 +39,16 @@ func (d *netflowModel) AsUnifiModel(_ctx context.Context) (interface{}, diag.Dia
 	diags := diag.Diagnostics{}
 
 	model := &unifi.SettingNetflow{
-		ID:                  d.ID.ValueString(),
-		AutoEngineIDEnabled: d.AutoEngineIDEnabled.ValueBool(),
-		Enabled:             d.Enabled.ValueBool(),
-		ExportFrequency:     int(d.ExportFrequency.ValueInt64()),
-		Port:                int(d.Port.ValueInt64()),
-		RefreshRate:         int(d.RefreshRate.ValueInt64()),
-		SamplingRate:        int(d.SamplingRate.ValueInt64()),
-		Version:             int(d.Version.ValueInt64()),
+		ID:              d.ID.ValueString(),
+		Enabled:         d.Enabled.ValueBool(),
+		ExportFrequency: int(d.ExportFrequency.ValueInt64()),
+		Port:            int(d.Port.ValueInt64()),
+		RefreshRate:     int(d.RefreshRate.ValueInt64()),
+		SamplingRate:    int(d.SamplingRate.ValueInt64()),
+		Version:         int(d.Version.ValueInt64()),
+	}
+	if ut.IsDefined(d.AutoEngineIDEnabled) {
+		model.AutoEngineIDEnabled = d.AutoEngineIDEnabled.ValueBool()
 	}
 	if !ut.IsEmptyString(d.Server) {
 		model.Server = d.Server.ValueString()
@@ -74,10 +76,18 @@ func (d *netflowModel) Merge(ctx context.Context, other interface{}) diag.Diagno
 	d.ID = types.StringValue(model.ID)
 	d.AutoEngineIDEnabled = types.BoolValue(model.AutoEngineIDEnabled)
 	d.Enabled = types.BoolValue(model.Enabled)
+	// Preserve wire values for fields whose go-unifi struct carries no value
+	// constraint: a reported 0 cannot be told apart from "field omitted", so
+	// mapping it to null would lose data and can cause perpetual drift when
+	// the configuration sets the field to 0 (refresh_rate has no validator).
+	// engine_id (^$|[1-9][0-9]*), port (1024-65535), sampling_rate (empty is
+	// the "unset" form) and version (5|9|10) exclude 0 on the wire, so null
+	// remains the correct state for them. sampling_mode (oneof) and server
+	// (non-empty, non-dot-terminated) exclude "", so null stays correct there.
 	d.EngineID = ut.Int64OrNull(model.EngineID)
-	d.ExportFrequency = ut.Int64OrNull(model.ExportFrequency)
+	d.ExportFrequency = types.Int64Value(int64(model.ExportFrequency))
 	d.Port = ut.Int64OrNull(model.Port)
-	d.RefreshRate = ut.Int64OrNull(model.RefreshRate)
+	d.RefreshRate = types.Int64Value(int64(model.RefreshRate))
 	d.SamplingMode = ut.StringOrNull(model.SamplingMode)
 	d.SamplingRate = ut.Int64OrNull(model.SamplingRate)
 	d.Server = ut.StringOrNull(model.Server)
@@ -161,11 +171,11 @@ func (r *netflowResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				},
 			},
 			"sampling_rate": schema.Int64Attribute{
-				MarkdownDescription: "Sampling rate applied when `sampling_mode` is not `off`.",
+				MarkdownDescription: "Sampling rate applied when `sampling_mode` is not `off`. Valid range is `2`-`16383`; the controller rejects `1`.",
 				Optional:            true,
 				Computed:            true,
 				Validators: []validator.Int64{
-					int64validator.Between(1, 16383),
+					int64validator.Between(2, 16383),
 				},
 			},
 			"server": schema.StringAttribute{
