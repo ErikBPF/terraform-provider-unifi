@@ -25,12 +25,19 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          if [ -n "$VERSION" ]; then
             test "$GITHUB_REF_NAME" = main
-            python3 -c 'import os,re; assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", os.environ["VERSION"])'
           else
             test "$GITHUB_REF_TYPE" = tag
+            export VERSION="${GITHUB_REF_NAME#v}"
           fi
+          python3 - <<'PYVERSION'
+          import os, re
+          number = r'(?:0|[1-9][0-9]*)'
+          identifier = r'(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          pattern = rf'{number}\.{number}\.{number}(?:-{identifier}(?:\.{identifier})*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?'
+          assert re.fullmatch(pattern, os.environ['VERSION']), 'invalid semantic version'
+          PYVERSION
       - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
         with:
           go-version-file: go.mod
@@ -71,7 +78,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="$GITHUB_REF_NAME"
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          if [ -n "$VERSION" ]; then
             tag="v$VERSION"
             if ! git show-ref --verify --quiet "refs/tags/$tag"; then
               git config user.name 'ErikBPF release signing'
@@ -94,3 +101,98 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GPG_FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
+
+  changelog:
+    needs: release
+    runs-on: "ubuntu-latest"
+    permissions:
+      contents: "write"
+    concurrency:
+      group: "changelog-main"
+      cancel-in-progress: false
+    steps:
+      # Update release notes with the repository token after publication.
+      - uses: "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0"  # v7.0.0
+        with:
+          ref: "main"
+          fetch-depth: 0
+      - name: "Prepend release notes to CHANGELOG.md"
+        env:
+          GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          TAG: "${{ github.ref_name }}"
+        run: |
+          set -euo pipefail
+
+          if [ "$(gh release view "$TAG" --json isPrerelease --jq '.isPrerelease')" = "true" ]; then
+            echo "Skipping prerelease $TAG"
+            exit 0
+          fi
+
+          if grep -qF "## [${TAG}](" CHANGELOG.md; then
+            echo "CHANGELOG.md already contains ${TAG}; nothing to do"
+            exit 0
+          fi
+
+          date="$(gh release view "$TAG" --json publishedAt --jq '.publishedAt' | cut -c1-10)"
+          gh release view "$TAG" --json body --jq '.body' | tr -d '\r' > /tmp/release-body.md
+
+          # Normalize the goreleaser body into the CHANGELOG.md entry shape:
+          # drop the "## Changelog" header and trailing spaces, collapse the
+          # empty-SHA double space after "*", and put blank lines around "###".
+          awk '
+            /^## Changelog[[:space:]]*$/ { next }
+            {
+              line = $0
+              gsub(/[[:space:]]+$/, "", line)
+              sub(/^\*  /, "* ", line)
+              if (line == "") next
+              if (line ~ /^### /) {
+                if (printed) print ""
+                print line
+                print ""
+              } else {
+                print line
+              }
+              printed = 1
+            }
+          ' /tmp/release-body.md > /tmp/notes.md
+
+          {
+            echo "## [${TAG}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}) (${date})"
+            echo ""
+            if [ -s /tmp/notes.md ]; then
+              cat /tmp/notes.md
+            else
+              echo "_No consumer-facing changes._"
+            fi
+          } > /tmp/entry.md
+
+          first="$(grep -n '^## \[' CHANGELOG.md | head -1 | cut -d: -f1)"
+          if [ -n "$first" ]; then
+            {
+              head -n "$((first - 1))" CHANGELOG.md
+              cat /tmp/entry.md
+              echo ""
+              tail -n "+${first}" CHANGELOG.md
+            } > /tmp/changelog-new.md
+          else
+            cat CHANGELOG.md /tmp/entry.md > /tmp/changelog-new.md
+          fi
+          mv /tmp/changelog-new.md CHANGELOG.md
+      - name: "Commit and push to main"
+        env:
+          TAG: "${{ github.ref_name }}"
+        run: |
+          set -euo pipefail
+
+          if git diff --quiet -- CHANGELOG.md; then
+            echo "No changelog changes to commit"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          git commit -m "docs(changelog): add ${TAG} release notes"
+          # main may have moved while this job ran; one rebase retry is enough
+          git push origin main || { git pull --rebase origin main && git push origin main; }
