@@ -82,11 +82,12 @@ resource "unifi_network" "test" {
 }
 
 resource "unifi_setting_netflow" "test" {
-	enabled     = true
-	server      = %[4]q
-	port        = %[5]d
-	version     = %[6]d
-	sampling_mode = %[7]q
+	enabled                = true
+	auto_engine_id_enabled = true
+	server                 = %[4]q
+	port                   = %[5]d
+	version                = %[6]d
+	sampling_mode          = %[7]q
 %[8]s
 	network_ids = [unifi_network.test.id]
 }
