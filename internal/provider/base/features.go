@@ -55,9 +55,6 @@ func NewFeatureValidator(client *Client) FeatureValidator {
 }
 
 func (v *featureEnabledValidator) getFeatures(ctx context.Context, site string) Features {
-	if v.cache[site] != nil {
-		return v.cache[site]
-	}
 	v.lock.Lock()
 	defer v.lock.Unlock()
 	if v.cache[site] != nil {
