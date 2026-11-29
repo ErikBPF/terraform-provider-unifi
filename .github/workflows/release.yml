@@ -167,7 +167,7 @@ jobs:
             fi
           } > /tmp/entry.md
 
-          first="$(grep -n '^## \[' CHANGELOG.md | head -1 | cut -d: -f1)"
+          first="$(awk '/^## \[/ { print NR; exit }' CHANGELOG.md)"
           if [ -n "$first" ]; then
             {
               head -n "$((first - 1))" CHANGELOG.md
