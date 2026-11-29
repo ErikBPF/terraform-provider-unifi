@@ -8,3 +8,5 @@ vendor/
 
 .idea
 *.iml
+/worktrees/
+/graphify-out/
