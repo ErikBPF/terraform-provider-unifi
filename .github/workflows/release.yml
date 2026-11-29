@@ -119,7 +119,7 @@ jobs:
       - name: "Prepend release notes to CHANGELOG.md"
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-          TAG: "${{ github.ref_name }}"
+          TAG: ${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
         run: |
           set -euo pipefail
 
@@ -181,7 +181,7 @@ jobs:
           mv /tmp/changelog-new.md CHANGELOG.md
       - name: "Commit and push to main"
         env:
-          TAG: "${{ github.ref_name }}"
+          TAG: ${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
         run: |
           set -euo pipefail
 
